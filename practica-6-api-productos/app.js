@@ -1,44 +1,44 @@
-const express = require('express')
-const app = express()
+ 
+ // 1. Carga las variables del .env
+require('dotenv').config()
 
+const express = require('express')
+const mongoose = require('mongoose')
+const Producto = require('./models/Producto')
+
+const app = express()
 app.use(express.json())
 
-const productos = [
-    {
-        id: 1,
-        nombre: 'Teclado inalambrico',
-        descripcion: 'Teclado 101 teclas idioma ingles',
-        precio: 1500.00
-    },
-    {
-        id: 2,
-        nombre: 'Mouse inalambrico',
-        descripcion: 'Mouse optico inalambrico.',
-        precio: 600.00
-    },
-    {
-        id: 3,
-        nombre: 'Monitor 23.5 pulgadas full hd',
-        descripcion: 'Monitor Full HD panel IPS',
-        precio: 6500.00
-    }
-]
+// 2. Conexión a MongoDB con mensaje de éxito o error
+mongoose.connect(process.env.MONGODB_URI)
+.then(() => console.log('Conectado a MongoDB'))
+.catch((error) => console.log('Error al conectar a MongoDB', error.message))
 
 // GET - Listar todos los productos
-app.get('/productos', (req, res) => {
-    res.json(productos)
+app.get('/productos', async (req, res) => {
+    try {
+        const productos = await Producto.find()
+        res.json(productos)
+    } catch (error) {
+        res.status(500).json({ mensaje: 'Error al obtener los productos' })
+    }
 })
 
 // GET - Obtener un producto por id
-app.get('/productos/:id', (req, res) => {
-    const id = parseInt(req.params.id)
-    const producto = productos.find(p => p.id === id)
+app.get('/productos/:id', async (req, res) => {
+    try {
+        const producto = await Producto.findById(req.params.id)
 
-    if (!producto) {
-        return res.status(404).json({ mensaje: 'Producto no encontrado' })
+        // Id con formato válido pero que no existe
+        if (!producto) {
+            return res.status(404).json({ mensaje: 'Producto no encontrado' })
+        }
+
+        res.json(producto)
+    } catch (error) {
+        // Id con formato inválido (por ejemplo "abc")
+        res.status(400).json({ mensaje: 'Id no valido' })
     }
-
-    res.json(producto)
 })
 
 
@@ -47,84 +47,88 @@ app.get('/productos/:id', (req, res) => {
 // ============================================================
 
 // POST /productos - Crear nuevo producto
-app.post('/productos', (req, res) => {
-    const { nombre, descripcion, precio } = req.body
+app.post('/productos', async (req, res) => {
+    try {
+        const { nombre, descripcion, precio } = req.body
 
-    //Se utiliza undefined para que precio 0 pase a la siguiente validación
-    if (!nombre || !descripcion || precio === undefined) {
-        return res.status(400).json({ mensaje: 'Los campos nombre, descripcion y precio son obligatorios' })
+        //Se utiliza undefined para que precio 0 pase a la siguiente validación
+        if (!nombre || !descripcion || precio === undefined) {
+            return res.status(400).json({ mensaje: 'Los campos nombre, descripcion y precio son obligatorios' })
+        }
+
+        //Se convierte precio a Float
+        const precioNum = parseFloat(precio)
+
+        //Se valida el precio, no puede ser "abc" (no un número) o negativo
+        if (isNaN(precioNum) || precioNum < 0) {
+            return res.status(400).json({ mensaje: 'El precio debe ser un número no negativo' })
+        }
+
+        // MongoDB genera el _id automáticamente
+        const nuevoProducto = await Producto.create({ nombre, descripcion, precio: precioNum })
+
+        //Responde 201 y devuelve el nuevo producto
+        res.status(201).json(nuevoProducto)
+    } catch (error) {
+        res.status(400).json({ mensaje: 'No se pudo crear el producto', detalle: error.message })
     }
-
-    //Se convierte precio a Float
-    const precioNum = parseFloat(precio)
-
-    //Se valida el precio, no puede ser "abc" (no un número) o menor a 0
-    if (isNaN(precioNum) || precioNum <= 0) {
-        return res.status(400).json({ mensaje: 'El precio debe ser un número mayor a 0' })
-    }
-
-    // id = mayor id existente + 1 (productos.length + 1 puede repetir ids tras un DELETE)
-    const nuevoId = productos.length > 0 ? Math.max(...productos.map(p => p.id)) + 1 : 1
-
-    const nuevoProducto = {
-        id: nuevoId,
-        nombre,
-        descripcion,
-        precio: precioNum
-    }
-
-    productos.push(nuevoProducto)
-
-    //Responde 201 y devuelve el nuevo producto
-    res.status(201).json(nuevoProducto)
 })
 
-// PUT /productos/:id - Actualizar producto (reemplazo completo, mismo id)
-app.put('/productos/:id', (req, res) => {
-    const id = parseInt(req.params.id)
-    const index = productos.findIndex(p => p.id === id)
+// PUT /productos/:id - Actualizar producto
+app.put('/productos/:id', async (req, res) => {
+    try {
+        //Misma estructura que el POST
+        const { nombre, descripcion, precio } = req.body
 
-    if (index === -1) {
-        return res.status(404).json({ mensaje: 'Producto no encontrado' })
+        if (!nombre || !descripcion || precio === undefined) {
+            return res.status(400).json({ mensaje: 'Los campos nombre, descripcion y precio son obligatorios' })
+        }
+
+        const precioNum = parseFloat(precio)
+
+        if (isNaN(precioNum) || precioNum < 0) {
+            return res.status(400).json({ mensaje: 'El precio debe ser un número no negativo' })
+        }
+
+        // new: true devuelve el producto ya actualizado; runValidators aplica las reglas del schema
+        const actualizado = await Producto.findByIdAndUpdate(
+            req.params.id,
+            { nombre, descripcion, precio: precioNum },
+            { new: true, runValidators: true }
+        )
+
+        //Validación del producto existente
+        if (!actualizado) {
+            return res.status(404).json({ mensaje: 'Producto no encontrado' })
+        }
+
+        //Respuesta 200 y el producto actualizado
+        res.status(200).json(actualizado)
+    } catch (error) {
+        res.status(400).json({ mensaje: 'Id no valido o datos invalidos' })
     }
-
-    //Misma estructura que el POST
-    const { nombre, descripcion, precio } = req.body
-
-    if (!nombre || !descripcion || precio === undefined) {
-        return res.status(400).json({ mensaje: 'Los campos nombre, descripcion y precio son obligatorios' })
-    }
-
-    const precioNum = parseFloat(precio)
-
-    if (isNaN(precioNum) || precioNum <= 0) {
-        return res.status(400).json({ mensaje: 'El precio debe ser un número mayor a 0' })
-    }
-
-    //Reemplazo completo manteniendo su id
-    productos[index] = { id, nombre, descripcion, precio: precioNum }
-
-    //Respuesta 200 y el producto actualizado
-    res.status(200).json(productos[index])
 })
 
 // DELETE /productos/:id - Eliminar producto
-app.delete('/productos/:id', (req, res) => {
-    const id = parseInt(req.params.id)
-    const index = productos.findIndex(p => p.id === id)
+app.delete('/productos/:id', async (req, res) => {
+    try {
+        // findByIdAndDelete elimina y devuelve el documento borrado (o null si no existe)
+        const eliminado = await Producto.findByIdAndDelete(req.params.id)
 
-    //Validación del producto existente
-    if (index === -1) {
-        return res.status(404).json({ mensaje: 'Producto no encontrado' })
+        //Validación del producto existente
+        if (!eliminado) {
+            return res.status(404).json({ mensaje: 'Producto no encontrado' })
+        }
+
+        //Respuesta 200, mensaje de producto eliminado y los datos de dicho producto
+        res.status(200).json({ mensaje: 'Producto eliminado', producto: eliminado })
+    } catch (error) {
+        res.status(400).json({ mensaje: 'Id no valido' })
     }
-
-    // splice devuelve un arreglo con los elementos eliminados
-    const [eliminado] = productos.splice(index, 1)
-
-    //Respuesta 200, mensaje de producto eliminado y los datos de dicho producto
-    res.status(200).json({ mensaje: 'Producto eliminado', producto: eliminado })
 })
 
-app.listen(3000, () => {
-    console.log('Servidor corriendo en http://localhost:3000')
+const PORT = process.env.PORT || 3000
+
+app.listen(PORT, () => {
+    console.log(`Servidor corriendo en http://localhost:${PORT}`)
 })
