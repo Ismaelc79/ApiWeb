@@ -1,25 +1,35 @@
-# Práctica 7 - API de Productos con MongoDB
+# Práctica 8 - API de Productos con MVC y autenticación JWT
 
-API REST de productos hecha con Node.js, Express y Mongoose. 
-Los datos se guardan en MongoDB (base de datos `tienda`) en lugar de un arreglo en memoria.
+API REST de productos hecha con Node.js, Express y Mongoose, organizada con el patrón MVC. Incluye registro e inicio de sesión de usuarios con token JWT: las operaciones que modifican datos (crear, actualizar y eliminar productos) solo pueden hacerlas usuarios autenticados.
 
 ## Tecnologías
 
 - Node.js
 - Express
-- Mongoose
+- Mongoose (MongoDB, base de datos `tienda`)
 - dotenv
+- bcryptjs (encriptación de contraseñas)
+- jsonwebtoken (creación y verificación de tokens)
 
 ## Estructura del proyecto
 
 ```
 practica-6-api-productos/
-├── models/
-│   └── Producto.js
-├── app.js
-├── package.json
+├── app.js                          configura Express, conecta a MongoDB y monta las rutas
+├── .env                            variables de entorno (no se sube a GitHub)
 ├── .gitignore
-└── .env   (no se sube a GitHub)
+├── package.json
+├── models/
+│   ├── Producto.js                 schema de producto
+│   └── Usuario.js                  schema de usuario
+├── controllers/
+│   ├── productoController.js       lógica de cada operación de productos
+│   └── authController.js           lógica de registro y login
+├── routes/
+│   ├── productoRoutes.js           rutas de /productos
+│   └── authRoutes.js               rutas de /auth
+└── middlewares/
+    └── auth.js                     verifica el token JWT
 ```
 
 ## Instalación
@@ -30,14 +40,20 @@ practica-6-api-productos/
    npm install
    ```
 
-2. Crear un archivo `.env` en la raíz con tu cadena de conexión:
+2. Crear un archivo `.env` en la raíz del proyecto:
 
    ```
    MONGODB_URI=mongodb://127.0.0.1:27017/tienda
    PORT=3000
+   JWT_SECRET=escribe_aqui_una_clave_larga_y_dificil_de_adivinar
    ```
 
-   Si usas MongoDB Atlas, reemplaza `MONGODB_URI` por tu cadena de conexión de Atlas.
+   - Si usas MongoDB Atlas, reemplaza `MONGODB_URI` por tu cadena de conexión de Atlas.
+   - Para generar una clave segura para `JWT_SECRET`:
+
+     ```bash
+     node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
+     ```
 
 3. Iniciar el servidor:
 
@@ -49,25 +65,81 @@ practica-6-api-productos/
 
 ## Endpoints
 
-| Método | Ruta | Acción | Respuestas |
-|--------|------|--------|------------|
-| GET | /productos | Listar todos los productos | 200 |
-| GET | /productos/:id | Obtener un producto por id | 200, 404, 400 |
-| POST | /productos | Crear un producto | 201, 400 |
-| PUT | /productos/:id | Actualizar un producto | 200, 404, 400 |
-| DELETE | /productos/:id | Eliminar un producto | 200, 404, 400 |
+| Método | Ruta | Acción | Acceso | Respuestas |
+|--------|------|--------|--------|------------|
+| POST | /auth/registro | Registrar un usuario | Público | 201, 400, 409 |
+| POST | /auth/login | Iniciar sesión y recibir el token | Público | 200, 400, 401 |
+| GET | /productos | Listar todos los productos | Público | 200 |
+| GET | /productos/:id | Obtener un producto por id | Público | 200, 404, 400 |
+| POST | /productos | Crear un producto | Requiere token | 201, 400, 401 |
+| PUT | /productos/:id | Actualizar un producto | Requiere token | 200, 404, 400, 401 |
+| DELETE | /productos/:id | Eliminar un producto | Requiere token | 200, 404, 400, 401 |
 
-## Modelo de producto
+## Autenticación
 
-| Campo | Tipo | Reglas |
-|-------|------|--------|
-| nombre | String | Obligatorio |
-| descripcion | String | Obligatorio |
-| precio | Number | Obligatorio, no negativo |
+1. Registrar un usuario con `POST /auth/registro`.
+2. Iniciar sesión con `POST /auth/login` y copiar el `token` de la respuesta. El token dura 1 hora.
+3. En las rutas protegidas, enviar el token en el encabezado:
 
-MongoDB agrega automáticamente `_id` y `__v`.
+   ```
+   Authorization: Bearer TU_TOKEN
+   ```
 
-### Ejemplo de body (POST y PUT)
+Sin token, o con un token inválido o expirado, las rutas protegidas responden 401.
+
+### Ejemplo de registro
+
+```http
+POST /auth/registro
+Content-Type: application/json
+
+{
+  "nombre": "Ana Perez",
+  "email": "ana@correo.com",
+  "password": "clave123"
+}
+```
+
+Respuesta (201), sin la contraseña:
+
+```json
+{
+  "mensaje": "Usuario registrado",
+  "usuario": {
+    "_id": "665f1c2e8a1b2c3d4e5f6a7b",
+    "nombre": "Ana Perez",
+    "email": "ana@correo.com"
+  }
+}
+```
+
+### Ejemplo de login
+
+```http
+POST /auth/login
+Content-Type: application/json
+
+{
+  "email": "ana@correo.com",
+  "password": "clave123"
+}
+```
+
+Respuesta (200):
+
+```json
+{
+  "mensaje": "Login exitoso",
+  "token": "eyJhbGciOiJIUzI1NiIs...",
+  "usuario": {
+    "_id": "665f1c2e8a1b2c3d4e5f6a7b",
+    "nombre": "Ana Perez",
+    "email": "ana@correo.com"
+  }
+}
+```
+
+### Ejemplo de body para crear o actualizar un producto
 
 ```json
 {
@@ -79,19 +151,19 @@ MongoDB agrega automáticamente `_id` y `__v`.
 
 ## Pruebas realizadas
 
-1. POST con todos los datos (201)
-2. POST sin precio (400)
-3. GET listar y obtener uno por `_id` (200)
-4. PUT a un producto existente (200)
-5. PUT a un producto que no existe (404)
-6. DELETE a un producto existente (200)
-7. DELETE a un producto que no existe (404)
-8. Reinicio del servidor y listado: los datos siguen guardados
-
-## Video de demostración
-
-[Ver video en YouTube](PEGA-AQUI-EL-LINK)
+| # | Método | Caso de prueba | Resultado |
+|---|--------|----------------|-----------|
+| 1 | POST | Registrar un usuario nuevo, sin contraseña en la respuesta | 201 |
+| 2 | POST | Registrar de nuevo el mismo email | 409 |
+| 3 | POST | Login con credenciales correctas, se recibe el token | 200 |
+| 4 | POST | Login con contraseña incorrecta | 401 |
+| 5 | GET | Listar los productos sin token | 200 |
+| 6 | POST | Crear un producto sin token | 401 |
+| 7 | POST | Crear un producto con token válido | 201 |
+| 8 | PUT | Actualizar un producto con token válido | 200 |
+| 9 | DELETE | Eliminar un producto con un token inválido o alterado | 401 |
+| 10 | DELETE | Eliminar un producto con token válido | 200 |
 
 ## Autor
 
-Salim Basora 2025-1975 
+Salim Basora - 2025-1975
